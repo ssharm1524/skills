@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Queue</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<style>
+:root {
+  --bg: #0E131A; --surface: #161D27; --raised: #1D2633; --line: #2A3442;
+  --text: #E6EBF1; --muted: #9BA5B3; --primary: #3FA0E8; --on-primary: #07243A;
+  --high: #EF5B5B; --medium: #F5A623; --low: #22C55E; --unrated: #9BA5B3;
+  --add: #12301F; --del: #3A1717;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 2; }
+header h1 { font-size: 16px; margin: 0; }
+header .count { color: var(--muted); }
+header .keys { margin-left: auto; color: var(--muted); font-size: 12px; }
+main { display: grid; grid-template-columns: 340px minmax(0, 1fr); min-height: calc(100vh - 49px); }
+#list { border-right: 1px solid var(--line); overflow-y: auto; max-height: calc(100vh - 49px); position: sticky; top: 49px; }
+.row { padding: 10px 16px; border-bottom: 1px solid var(--line); cursor: pointer; display: flex; gap: 10px; align-items: flex-start; }
+.row > div { min-width: 0; }
+.row input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); cursor: pointer; }
+.row.selected { background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.sel { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.sel button { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.row:hover { background: var(--raised); }
+.row.active { background: var(--raised); box-shadow: inset 3px 0 0 var(--primary); }
+.row .t { font-weight: 500; }
+.row .m { color: var(--muted); font-size: 12px; display: flex; gap: 8px; margin-top: 2px; }
+.pill { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.risk-high { color: var(--high); } .risk-medium { color: var(--medium); } .risk-low { color: var(--low); } .risk-unrated { color: var(--unrated); }
+#detail { padding: 20px 28px 160px; max-width: 1100px; min-width: 0; }
+.md { overflow-wrap: anywhere; }
+#detail h2 { margin: 0 0 4px; font-size: 20px; overflow-wrap: anywhere; }
+.sub { color: var(--muted); margin-bottom: 16px; }
+.sub a { color: var(--primary); }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 14px; }
+section h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.md a { color: var(--primary); }
+.md pre, .md code { background: var(--raised); border-radius: 4px; }
+.md pre { padding: 8px; overflow-x: auto; }
+.md table { border-collapse: collapse; } .md td, .md th { border: 1px solid var(--line); padding: 4px 8px; }
+details summary { cursor: pointer; font-weight: 500; }
+.media { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.media figure { margin: 0; }
+.media img, .media video { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #000; cursor: zoom-in; }
+.media figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; word-break: break-all; }
+.media figure.wide { grid-column: 1 / -1; }
+.pair { margin-bottom: 16px; }
+.pair h4 { margin: 0 0 8px; font-size: 13px; font-weight: 500; }
+.pair .phone { display: grid; grid-template-columns: repeat(2, minmax(0, 320px)); gap: 16px; }
+.pair .web { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.pair figcaption { font-weight: 600; color: var(--text); }
+.pair .missing { display: flex; align-items: center; justify-content: center; min-height: 120px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); }
+.cases { margin-top: 4px; }
+.cases > summary { margin-bottom: 12px; }
+.diff { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; overflow-x: auto; background: var(--bg); border-radius: 6px; padding: 8px 0; }
+.diff span { display: block; padding: 0 10px; }
+.diff .a { background: var(--add); } .diff .d { background: var(--del); } .diff .h { color: var(--primary); }
+.empty { color: var(--muted); }
+#bar { position: fixed; left: 340px; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 28px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+#bar textarea { flex: 1 1 320px; min-height: 44px; max-height: 160px; resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
+button { min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+button.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+button:disabled { opacity: .5; cursor: default; }
+#toast { position: fixed; right: 20px; top: 60px; background: var(--raised); border: 1px solid var(--line); padding: 10px 14px; border-radius: 8px; display: none; z-index: 5; max-width: 420px; }
+#zoom { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
+#zoom img { max-width: 95vw; max-height: 95vh; }
+@media (max-width: 800px) {
+  main { grid-template-columns: 1fr; }
+  #list { position: static; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  #bar { left: 0; flex-wrap: wrap; padding: 10px 16px; }
+  #detail { padding: 16px 16px 200px; }
+}
+</style>
+</head>
+<body>
+<header><h1>Review Queue</h1><span class="count" id="count">Loading</span><span class="keys">j / k move · x select · a approve · f flag</span></header>
+<main>
+  <nav id="list"></nav>
+  <article id="detail"><p class="empty">Loading the queue from GitHub.</p></article>
+</main>
+<div id="bar">
+  <textarea id="note" placeholder="Note for Flag, Simulate, or Preview (what to look at, what to change)"></textarea>
+  <button class="primary" data-action="approve" data-label="Approve">Approve</button>
+  <button data-action="flag" data-label="Flag">Flag</button>
+  <button data-action="simulate" data-label="Simulate">Simulate</button>
+  <button data-action="preview" data-label="Preview">Preview</button>
+  <button data-action="preview-exact" data-label="Preview Exact">Preview Exact</button>
+</div>
+<div id="toast"></div>
+<div id="zoom"><img alt=""></div>
+<script>
+let items = [], current = null, anchor = null;
+const selected = new Set();
+const BULK = new Set(["approve", "flag"]);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const md = (s) => DOMPurify.sanitize(marked.parse(s || ""));
+const when = (iso) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const toast = (text) => { const t = $("toast"); t.textContent = text; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), 4000); };
+
+function renderList() {
+  for (const n of [...selected]) if (!items.some((i) => i.number === n)) selected.delete(n);
+  $("count").textContent = `${items.length} waiting${selected.size ? ` · ${selected.size} selected` : ""}`;
+  const toolbar = items.length ? `<div class="sel">Select
+    <button data-sel="all">All</button><button data-sel="low">Low</button><button data-sel="unrated">Unrated</button><button data-sel="none">None</button></div>` : "";
+  $("list").innerHTML = toolbar + (items.map((i) => `
+    <div class="row ${current === i.number ? "active" : ""} ${selected.has(i.number) ? "selected" : ""}" data-n="${i.number}">
+      <input type="checkbox" aria-label="Select #${i.number}" ${selected.has(i.number) ? "checked" : ""}>
+      <div>
+        <div class="t">${esc(i.title)}</div>
+        <div class="m"><span class="pill risk-${i.risk}">${i.risk}</span><span>#${i.number}</span><span>${when(i.mergedAt)}</span></div>
+      </div>
+    </div>`).join("") || `<p class="empty" style="padding:16px">Nothing waiting.</p>`);
+  document.querySelectorAll(".row").forEach((r) => {
+    r.onclick = () => open(+r.dataset.n);
+    r.querySelector("input").onclick = (e) => { e.stopPropagation(); toggle(+r.dataset.n, e.shiftKey); };
+  });
+  document.querySelectorAll(".sel button").forEach((b) => (b.onclick = () => selectBy(b.dataset.sel)));
+  updateBar();
+}
+
+// Shift-click selects the range from the last clicked row, as in a mail client.
+function toggle(n, range) {
+  const on = !selected.has(n);
+  const a = items.findIndex((i) => i.number === anchor), b = items.findIndex((i) => i.number === n);
+  const span = range && a >= 0 ? items.slice(Math.min(a, b), Math.max(a, b) + 1) : [items[b]];
+  span.forEach((i) => (on ? selected.add(i.number) : selected.delete(i.number)));
+  anchor = n; renderList();
+}
+
+function selectBy(kind) {
+  selected.clear();
+  if (kind !== "none") items.filter((i) => kind === "all" || i.risk === kind).forEach((i) => selected.add(i.number));
+  renderList();
+}
+
+function updateBar() {
+  const bulk = selected.size > 0;
+  document.querySelectorAll("#bar button").forEach((b) => {
+    const a = b.dataset.action;
+    b.textContent = bulk && BULK.has(a) ? `${b.dataset.label} ${selected.size} Selected` : b.dataset.label;
+    b.disabled = bulk && !BULK.has(a);
+  });
+}
+
+function diffHtml(text) {
+  return text.split("\n").map((l) => {
+    const cls = l.startsWith("+") && !l.startsWith("+++") ? "a" : l.startsWith("-") && !l.startsWith("---") ? "d" : l.startsWith("@@") || l.startsWith("diff --git") ? "h" : "";
+    return `<span class="${cls}">${esc(l) || " "}</span>`;
+  }).join("");
+}
+
+const fileName = (f) => decodeURIComponent(f.split("/").pop());
+const PRIMARY = /^(?:(\d+)-)?primary-(phone|web)-(before|after)\.(png|jpe?g|webp)$/i;
+
+function figure(f, caption) {
+  const tag = /\.(mp4|mov|webm)$/i.test(f) ? `<video src="${f}" controls preload="metadata"></video>` : `<img src="${f}" alt="${esc(caption)}" loading="lazy">`;
+  return `<figure>${tag}<figcaption>${esc(caption)}</figcaption></figure>`;
+}
+
+// The verifier role names the main pair; everything else is a supporting case.
+function pairsHtml(primary) {
+  const groups = {};
+  for (const f of primary) {
+    const [, ticket, surface, side] = fileName(f).match(PRIMARY);
+    const key = `${ticket || ""}|${surface.toLowerCase()}`;
+    (groups[key] ||= { ticket, surface: surface.toLowerCase() })[side.toLowerCase()] = f;
+  }
+  return Object.values(groups).sort((a, b) => (a.ticket || "").localeCompare(b.ticket || "") || (a.surface === "phone" ? -1 : 1)).map((g) => {
+    const side = (s) => (g[s] ? figure(g[s], s === "before" ? "Before" : "After") : `<figure><div class="missing">No ${s} shot</div></figure>`);
+    const label = `${g.ticket ? `#${g.ticket} · ` : ""}${g.surface === "phone" ? "Phone" : "Web"}, dark theme`;
+    return `<div class="pair"><h4>${label}</h4><div class="media ${g.surface}">${side("before")}${side("after")}</div></div>`;
+  }).join("");
+}
+
+function mediaHtml(m) {
+  if (m.error) return `<p class="empty">Media could not be loaded: ${esc(m.error)}</p>`;
+  if (!m.files.length) return `<p class="empty">This run saved no screenshots or recordings.</p>`;
+  const primary = m.files.filter((f) => PRIMARY.test(fileName(f)));
+  const rest = m.files.filter((f) => !primary.includes(f));
+  const head = primary.length ? pairsHtml(primary) : `<p class="empty">No before/after pair captured for this run.</p>`;
+  const cases = rest.length ? `<details class="cases"><summary>All cases (${rest.length})</summary><div class="media">${rest.map((f) => figure(f, decodeURIComponent(f.split("/").slice(3).join("/")))).join("")}</div></details>` : "";
+  return head + cases;
+}
+
+// A desktop-width shot gets the full row, so it is not squeezed into a phone-sized cell.
+function widenLandscape(root) {
+  root.querySelectorAll(".cases img").forEach((img) => {
+    const mark = () => { if (img.naturalWidth > img.naturalHeight) img.closest("figure").classList.add("wide"); };
+    if (img.complete) mark(); else img.addEventListener("load", mark, { once: true });
+  });
+}
+
+async function open(n) {
+  current = n; renderList();
+  $("detail").innerHTML = `<p class="empty">Loading #${n}.</p>`;
+  const r = await fetch(`/api/item/${n}`); const d = await r.json();
+  if (!r.ok) { $("detail").innerHTML = `<p class="empty">${esc(d.error)}</p>`; return; }
+  if (current !== n) return;
+  const diffs = Object.entries(d.diffs).map(([name, text]) => `<details open><summary>${esc(name)}</summary><div class="diff">${diffHtml(text)}</div></details>`).join("");
+  const tickets = d.tickets.map((t) => `<details><summary><a href="${t.url}" target="_blank">#${t.number}</a> ${esc(t.title)} <span class="empty">(${t.state.toLowerCase()})</span></summary><div class="md">${md(t.body)}</div></details>`).join("");
+  $("detail").innerHTML = `
+    <h2>${esc(d.title)}</h2>
+    <div class="sub"><span class="pill risk-${d.risk}">${d.risk} risk</span> · <a href="${d.url}" target="_blank">#${d.number}</a> · merged ${when(d.mergedAt)} · <a href="${d.url}/files" target="_blank">${d.files.length} files</a>${d.reviewed ? " · already reviewed" : ""}</div>
+    <section><h3>Screenshots and recordings</h3>${mediaHtml(d.media)}</section>
+    <section><h3>Summary and proof</h3><div class="md">${md(d.body)}</div></section>
+    <section><h3>Tickets</h3>${tickets || `<p class="empty">No linked tickets.</p>`}</section>
+    ${diffs ? `<section><h3>Contract changes</h3>${diffs}</section>` : ""}`;
+  document.querySelectorAll(".media img").forEach((img) => (img.onclick = () => { $("zoom").querySelector("img").src = img.src; $("zoom").style.display = "flex"; }));
+  widenLandscape($("detail"));
+  window.scrollTo(0, 0);
+}
+
+async function send(action, pr, note) {
+  const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, pr, note }) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+
+// Removes approved items and moves to the next one if the open item went away.
+function dropApproved(numbers) {
+  const idx = items.findIndex((i) => i.number === current);
+  items = items.filter((i) => !numbers.includes(i.number));
+  if (!numbers.includes(current)) { renderList(); return; }
+  const next = items[Math.min(Math.max(idx, 0), items.length - 1)];
+  if (next) open(next.number); else { current = null; renderList(); $("detail").innerHTML = `<p class="empty">Queue is empty.</p>`; }
+}
+
+async function act(action) {
+  const bulk = selected.size > 0 && BULK.has(action);
+  if (!bulk && current == null) return;
+  const note = $("note").value.trim();
+  if (action === "flag" && !note) { toast("Write what is wrong in the note first."); $("note").focus(); return; }
+  const targets = bulk ? items.filter((i) => selected.has(i.number)).map((i) => i.number) : [current];
+  if (bulk && action === "approve" && !confirm(`Mark ${targets.length} items reviewed?`)) return;
+  document.querySelectorAll("#bar button").forEach((b) => (b.disabled = true));
+  const done = [], failed = [];
+  for (const pr of targets) {
+    try { await send(action, pr, note); done.push(pr); } catch (e) { failed.push(`#${pr} (${e.message})`); }
+  }
+  if (done.length) $("note").value = "";
+  done.forEach((n) => selected.delete(n));
+  const verb = action === "approve" ? "marked reviewed" : `sent to the session as ${action}`;
+  const ok = done.length === 1 ? `#${done[0]} ${verb}.` : `${done.length} items ${verb}.`;
+  toast(failed.length ? `${done.length ? ok + " " : ""}Failed: ${failed.join(", ")}` : ok);
+  if (action === "approve") dropApproved(done); else renderList();
+  updateBar();
+}
+
+document.querySelectorAll("#bar button").forEach((b) => (b.onclick = () => act(b.dataset.action)));
+$("zoom").onclick = () => ($("zoom").style.display = "none");
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA") return;
+  const idx = items.findIndex((i) => i.number === current);
+  if (e.key === "j" && idx < items.length - 1) open(items[idx + 1].number);
+  if (e.key === "k" && idx > 0) open(items[idx - 1].number);
+  if (e.key === "x" && current != null) toggle(current, e.shiftKey);
+  if (e.key === "a") act("approve");
+  if (e.key === "f") { e.preventDefault(); $("note").focus(); }
+  if (e.key === "Escape") $("zoom").style.display = "none";
+});
+
+fetch("/api/queue").then((r) => r.json()).then((d) => {
+  if (d.error) { $("detail").innerHTML = `<p class="empty">${esc(d.error)}</p>`; return; }
+  items = d; renderList();
+  if (items.length) open(items[0].number); else $("detail").innerHTML = `<p class="empty">Nothing waiting.</p>`;
+});
+</script>
+</body>
+</html>
